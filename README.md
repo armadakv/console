@@ -5,6 +5,7 @@ A web-based dashboard for managing and monitoring the [ArmadaKV](https://github.
 ## Features
 
 - **Data Management**: Browse, add, edit, and delete key-value pairs across tables
+- **Live Watch**: A drawer on the Query page streams changes of a key, prefix, range, or whole table while you query, optionally replaying from a past revision (served to the browser as Server-Sent Events at `GET /api/watch/{table}`)
 - **Cluster Monitoring**: Real-time monitoring of ArmadaKV nodes and resources
 - **Table Administration**: Create, configure, and manage data tables
 - **Performance Metrics**: Visualization of system performance and usage statistics

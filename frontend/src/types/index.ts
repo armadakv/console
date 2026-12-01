@@ -47,6 +47,51 @@ export interface Table {
 export interface KeyValuePair {
   key: string;
   value: string;
+  createRevision?: number;
+  modRevision?: number;
+}
+
+// Watch types
+export type WatchMode = 'key' | 'prefix' | 'range' | 'all';
+
+export interface WatchParams {
+  table: string;
+  mode: WatchMode;
+  key?: string;
+  prefix?: string;
+  start?: string;
+  end?: string;
+  rev?: number;
+  prevKv?: boolean;
+  noPut?: boolean;
+  noDelete?: boolean;
+}
+
+export interface WatchEvent {
+  type: 'PUT' | 'DELETE';
+  key: string;
+  value?: string;
+  createRevision: number;
+  modRevision: number;
+  prevKv?: KeyValuePair;
+}
+
+export interface WatchEventsMessage {
+  revision: number;
+  events: WatchEvent[];
+}
+
+export interface WatchProgressMessage {
+  revision: number;
+}
+
+export interface WatchCanceledMessage {
+  compactRevision?: number;
+  reason?: string;
+}
+
+export interface WatchFailedMessage {
+  message: string;
 }
 
 export interface ScanResult {

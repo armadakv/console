@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle, Search, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Search, Table2, XCircle } from 'lucide-react';
 import React from 'react';
 
 import type { QueryResultState } from '../QueryPage';
@@ -6,11 +6,8 @@ import type { QueryResultState } from '../QueryPage';
 import { OperationBadge } from './OperationBadge';
 import ScanResultsTable from './ScanResultsTable';
 
-import { CodeHighlighter, useContentViewer, ViewModeButtons } from '@/shared';
-import { CopyButton } from '@/shared/CopyButton';
+import { CodeHighlighter, Panel, PanelHeader, Spinner, ToolbarSpacer, ValueViewer } from '@/shared';
 import type { KeyValuePair } from '@/types/index';
-
-// ── Latency badge ─────────────────────────────────────────────────────────────
 
 const LatencyBadge: React.FC<{ ms: number }> = ({ ms }) => {
   let colorCls: string;
@@ -39,107 +36,73 @@ const LatencyBadge: React.FC<{ ms: number }> = ({ ms }) => {
   );
 };
 
-// ── Status bar ────────────────────────────────────────────────────────────────
-
-const StatusBar: React.FC<{ result: QueryResultState }> = ({ result }) => {
+const ResultSummary: React.FC<{ result: QueryResultState }> = ({ result }) => {
   const { entry } = result;
-  const isSuccess = entry.status === 'success';
-
   return (
-    <div
-      className={`flex items-center gap-2.5 px-4 py-2.5 border-b text-sm flex-shrink-0 ${
-        isSuccess ? 'bg-slate-800/50 border-slate-700' : 'bg-red-950/30 border-red-900/40'
-      }`}
-    >
-      {isSuccess ? (
-        <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0" />
+    <>
+      {entry.status === 'success' ? (
+        <CheckCircle className="w-3.5 h-3.5 text-green-500 shrink-0" />
       ) : (
-        <XCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
+        <XCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
       )}
-      <OperationBadge op={entry.operation} />
-      <span className="text-slate-400 text-xs">{entry.table}</span>
-      <span className="text-slate-600 text-xs">·</span>
+      <OperationBadge op={entry.operation} size="xs" />
+      <span className="text-slate-400">{entry.table}</span>
       <LatencyBadge ms={entry.duration} />
-      {entry.resultCount !== undefined && (
-        <>
-          <span className="text-slate-600 text-xs">·</span>
-          <span className="text-xs text-slate-400">
-            {entry.resultCount} {entry.resultCount === 1 ? 'result' : 'results'}
+      {entry.revision !== undefined && (
+        <span
+          className="text-slate-400"
+          title={
+            entry.operation === 'PUT' || entry.operation === 'DELETE'
+              ? 'Table revision of this write'
+              : 'Table revision the read was served at'
+          }
+        >
+          Rev{' '}
+          <span className="font-mono text-slate-200" data-testid="result-revision">
+            {entry.revision}
           </span>
-        </>
+        </span>
       )}
-      <div className="flex-1" />
+      {entry.resultCount !== undefined && (
+        <span className="text-slate-400">
+          {entry.resultCount} {entry.resultCount === 1 ? 'result' : 'results'}
+        </span>
+      )}
+      <ToolbarSpacer />
       <span className="text-[10px] text-slate-500">{entry.timestamp.toLocaleTimeString()}</span>
-    </div>
+    </>
   );
 };
 
-// ── GET result — full key + value viewer ──────────────────────────────────────
-
-const GetResult: React.FC<{ data: KeyValuePair }> = ({ data }) => {
-  const {
-    viewMode,
-    setViewMode,
-    contentValidation,
-    contentTypeLabel,
-    formattedContent,
-    shouldUseSyntaxHighlighter,
-  } = useContentViewer({ content: data.value, autoDetect: true });
-
-  return (
-    <div className="p-4 space-y-4">
-      {/* Key */}
-      <div>
-        <p className="text-xs font-medium text-slate-500 uppercase tracking-wide mb-1.5">Key</p>
-        <div className="flex items-center gap-2">
-          <code className="flex-1 text-sm font-mono text-slate-200 bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700 truncate">
-            {data.key}
-          </code>
-          <CopyButton text={data.key} variant="icon" label="key" />
-        </div>
-      </div>
-
-      {/* Value */}
-      <div>
-        <div className="flex items-center justify-between mb-2">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Value</p>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500">
-              {contentTypeLabel} · {data.value.length} chars
-            </span>
-            <ViewModeButtons
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-              contentValidation={contentValidation}
-            />
-          </div>
-        </div>
-        {shouldUseSyntaxHighlighter ? (
-          <CodeHighlighter
-            content={formattedContent}
-            language={viewMode}
-            density="comfortable"
-            showCopyButton
-          />
-        ) : (
-          <CodeHighlighter
-            content={data.value}
-            language="text"
-            density="comfortable"
-            showCopyButton
-          />
+const GetResult: React.FC<{ data: KeyValuePair }> = ({ data }) => (
+  <div className="p-4 space-y-4">
+    <div>
+      <div className="flex items-center justify-between gap-2 mb-2 text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+        <span>Key · {data.key.length} chars</span>
+        {data.modRevision !== undefined && (
+          <span data-testid="key-revisions">
+            Created <span className="font-mono text-slate-300">{data.createRevision}</span> ·
+            Modified <span className="font-mono text-slate-300">{data.modRevision}</span>
+          </span>
         )}
       </div>
+      <CodeHighlighter
+        content={data.key}
+        language="text"
+        density="comfortable"
+        showCopyButton
+        copyLabel="key"
+      />
     </div>
-  );
-};
+    <ValueViewer value={data.value} density="comfortable" />
+  </div>
+);
 
-// ── PUT / DELETE success ──────────────────────────────────────────────────────
-
-const MutationSuccess: React.FC<{ operation: 'PUT' | 'DELETE'; keyName: string }> = ({
-  operation,
-  keyName,
-}) => (
+const MutationSuccess: React.FC<{
+  operation: 'PUT' | 'DELETE';
+  keyName: string;
+  revision?: number;
+}> = ({ operation, keyName, revision }) => (
   <div className="p-8 flex flex-col items-center gap-3 text-center">
     <div className="w-12 h-12 rounded-full bg-green-500/10 border border-green-500/30 flex items-center justify-center">
       <CheckCircle className="w-6 h-6 text-green-500" />
@@ -149,11 +112,14 @@ const MutationSuccess: React.FC<{ operation: 'PUT' | 'DELETE'; keyName: string }
         {operation === 'PUT' ? 'Key written successfully' : 'Key deleted successfully'}
       </p>
       {keyName && <p className="text-sm text-slate-400 mt-1 font-mono">"{keyName}"</p>}
+      {revision !== undefined && (
+        <p className="text-xs text-slate-500 mt-1">
+          at revision <span className="font-mono text-slate-300">{revision}</span>
+        </p>
+      )}
     </div>
   </div>
 );
-
-// ── Error display ─────────────────────────────────────────────────────────────
 
 const ErrorDisplay: React.FC<{ error: string }> = ({ error }) => (
   <div className="p-4">
@@ -167,13 +133,12 @@ const ErrorDisplay: React.FC<{ error: string }> = ({ error }) => (
   </div>
 );
 
-// ── Main component ────────────────────────────────────────────────────────────
-
 interface QueryResultsProps {
   result: QueryResultState | null;
   isLoading: boolean;
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
+  onOpenKey?: (key: string) => void;
 }
 
 const QueryResults: React.FC<QueryResultsProps> = ({
@@ -181,39 +146,25 @@ const QueryResults: React.FC<QueryResultsProps> = ({
   isLoading,
   isLoadingMore,
   onLoadMore,
+  onOpenKey,
 }) => {
-  return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[300px] flex flex-col lg:h-full">
-      {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-800 bg-slate-800/50 flex-shrink-0">
-        <h2 className="text-sm font-semibold text-slate-200">Results</h2>
-      </div>
+  const ok = result?.entry.status === 'success';
+  const op = result?.entry.operation;
 
-      {/* Body */}
+  return (
+    <Panel className="flex-1 min-h-[300px] lg:min-h-[200px]">
+      <PanelHeader icon={<Table2 />} title="Results">
+        {!isLoading && result && <ResultSummary result={result} />}
+      </PanelHeader>
+
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-        {/* Loading */}
         {isLoading && (
-          <div className="flex-1 flex items-center justify-center p-12 gap-3">
-            <svg className="animate-spin h-5 w-5 text-blue-400" viewBox="0 0 24 24" fill="none">
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              />
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              />
-            </svg>
+          <div className="flex-1 flex items-center justify-center p-12 gap-3 text-blue-400">
+            <Spinner className="h-5 w-5" />
             <span className="text-sm text-slate-400">Executing query…</span>
           </div>
         )}
 
-        {/* Empty state */}
         {!isLoading && !result && (
           <div className="flex-1 flex flex-col items-center justify-center p-12 text-center gap-4">
             <div className="w-14 h-14 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center">
@@ -229,53 +180,46 @@ const QueryResults: React.FC<QueryResultsProps> = ({
           </div>
         )}
 
-        {/* Result */}
-        {!isLoading && result && (
-          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-            <StatusBar result={result} />
-            {result.entry.status === 'error' && result.entry.error && (
-              <div className="flex-1 overflow-auto">
-                <ErrorDisplay error={result.entry.error} />
-              </div>
-            )}
-            {result.entry.status === 'success' && (
-              <>
-                {result.entry.operation === 'GET' && (
-                  <>
-                    {result.data === null ? (
-                      <div className="flex-1 flex items-center justify-center p-12 gap-3">
-                        <AlertTriangle className="w-5 h-5 text-yellow-400" />
-                        <span className="text-sm text-slate-400">Key not found</span>
-                      </div>
-                    ) : (
-                      <div className="flex-1 overflow-auto">
-                        <GetResult data={result.data as KeyValuePair} />
-                      </div>
-                    )}
-                  </>
-                )}
-                {result.entry.operation === 'SCAN' && (
-                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                    <ScanResultsTable
-                      pairs={result.data as KeyValuePair[] | undefined}
-                      more={result.more}
-                      isLoadingMore={isLoadingMore}
-                      onLoadMore={onLoadMore}
-                    />
-                  </div>
-                )}
-                {(result.entry.operation === 'PUT' || result.entry.operation === 'DELETE') && (
-                  <MutationSuccess
-                    operation={result.entry.operation}
-                    keyName={result.entry.params.key || ''}
-                  />
-                )}
-              </>
-            )}
+        {!isLoading && result && !ok && result.entry.error && (
+          <div className="flex-1 overflow-auto">
+            <ErrorDisplay error={result.entry.error} />
           </div>
         )}
+
+        {!isLoading &&
+          result &&
+          ok &&
+          op === 'GET' &&
+          (result.data === null ? (
+            <div className="flex-1 flex items-center justify-center p-12 gap-3">
+              <AlertTriangle className="w-5 h-5 text-yellow-400" />
+              <span className="text-sm text-slate-400">Key not found</span>
+            </div>
+          ) : (
+            <div className="flex-1 overflow-auto">
+              <GetResult data={result.data as KeyValuePair} />
+            </div>
+          ))}
+
+        {!isLoading && result && ok && op === 'SCAN' && (
+          <ScanResultsTable
+            pairs={result.data as KeyValuePair[] | undefined}
+            more={result.more}
+            isLoadingMore={isLoadingMore}
+            onLoadMore={onLoadMore}
+            onOpenKey={onOpenKey}
+          />
+        )}
+
+        {!isLoading && result && ok && (op === 'PUT' || op === 'DELETE') && (
+          <MutationSuccess
+            operation={op}
+            keyName={result.entry.params.key || ''}
+            revision={result.entry.revision}
+          />
+        )}
       </div>
-    </div>
+    </Panel>
   );
 };
 
