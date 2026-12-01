@@ -64,6 +64,12 @@ type KeyValuePair struct {
 
 	// Value is the value associated with the key.
 	Value string `json:"value"`
+
+	// CreateRevision is the revision of the key's last creation.
+	CreateRevision int64 `json:"createRevision,omitempty"`
+
+	// ModRevision is the revision of the key's last modification.
+	ModRevision int64 `json:"modRevision,omitempty"`
 }
 
 // ScanResult holds the result of a key-value range scan.
@@ -73,6 +79,9 @@ type ScanResult struct {
 
 	// More indicates whether additional keys exist beyond the returned set.
 	More bool `json:"more"`
+
+	// Revision is the table revision the scan was served at.
+	Revision int64 `json:"-"`
 }
 
 // Table represents a table in the Armada database.

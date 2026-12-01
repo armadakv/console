@@ -11,6 +11,8 @@ import (
 
 	"github.com/armadakv/console/backend/armada"
 	"github.com/go-chi/chi/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
 
@@ -24,6 +26,7 @@ type mockArmadaClient struct {
 	kvPairs         []armada.KeyValuePair
 	servers         []armada.Server
 	singleKvPair    *armada.KeyValuePair
+	gotKey          string
 	watch           func(ctx context.Context, opts armada.WatchOptions, fn func(armada.WatchUpdate) error) error
 }
 
@@ -73,9 +76,10 @@ func (m *mockArmadaClient) GetMetrics(ctx context.Context, format string) (*arma
 // Add the GetKeyValuePairs method with the new signature.
 func (m *mockArmadaClient) GetKeyValuePairs(ctx context.Context, table, prefix, start, end, cursor string, limit int) (armada.ScanResult, error) {
 	if m.kvPairs != nil {
-		return armada.ScanResult{Pairs: m.kvPairs}, nil
+		return armada.ScanResult{Pairs: m.kvPairs, Revision: 41}, nil
 	}
 	return armada.ScanResult{
+		Revision: 41,
 		Pairs: []armada.KeyValuePair{
 			{Key: "key1", Value: "value1"},
 			{Key: "key2", Value: "value2"},
@@ -84,9 +88,10 @@ func (m *mockArmadaClient) GetKeyValuePairs(ctx context.Context, table, prefix, 
 }
 
 // GetKeyValue implements the GetKeyValue method of the ArmadaClient interface.
-func (m *mockArmadaClient) GetKeyValue(ctx context.Context, table, key string) (*armada.KeyValuePair, error) {
+func (m *mockArmadaClient) GetKeyValue(ctx context.Context, table, key string) (*armada.KeyValuePair, int64, error) {
+	m.gotKey = key
 	if m.singleKvPair != nil {
-		return m.singleKvPair, nil
+		return m.singleKvPair, 42, nil
 	}
 
 	// If not explicitly set, return based on key.
@@ -95,24 +100,24 @@ func (m *mockArmadaClient) GetKeyValue(ctx context.Context, table, key string) (
 		return &armada.KeyValuePair{
 			Key:   "key1",
 			Value: "value1",
-		}, nil
+		}, 42, nil
 	case "key2":
 		return &armada.KeyValuePair{
 			Key:   "key2",
 			Value: "value2",
-		}, nil
+		}, 42, nil
 	}
 
 	// If key not found, return nil.
-	return nil, nil
+	return nil, 42, nil
 }
 
-func (m *mockArmadaClient) PutKeyValue(ctx context.Context, table, key, value string) error {
-	return nil
+func (m *mockArmadaClient) PutKeyValue(ctx context.Context, table, key, value string) (int64, error) {
+	return 43, nil
 }
 
-func (m *mockArmadaClient) DeleteKey(ctx context.Context, table, key string) error {
-	return nil
+func (m *mockArmadaClient) DeleteKey(ctx context.Context, table, key string) (int64, error) {
+	return 44, nil
 }
 
 func (m *mockArmadaClient) GetTables(ctx context.Context) ([]armada.Table, error) {
@@ -533,6 +538,8 @@ func TestHandleKeyValue(t *testing.T) {
 			t.Errorf("Failed to parse response body: %v", err)
 		}
 
+		assert.Equal(t, "41", rr.Header().Get("X-Revision"))
+
 		// Check the response fields.
 		if len(response.Pairs) != 2 {
 			t.Errorf("handler returned unexpected number of key-value pairs: got %v want %v",
@@ -580,6 +587,7 @@ func TestHandleKeyValue(t *testing.T) {
 			t.Errorf("handler returned wrong status code: got %v want %v",
 				status, http.StatusOK)
 		}
+		assert.Equal(t, "43", rr.Header().Get("X-Revision"))
 	})
 
 	// Test DELETE request.
@@ -612,171 +620,54 @@ func TestHandleKeyValue(t *testing.T) {
 			t.Errorf("handler returned wrong status code: got %v want %v",
 				status, http.StatusOK)
 		}
+		assert.Equal(t, "44", rr.Header().Get("X-Revision"))
 	})
 }
 
-// TestHandleGetSpecificKeyValue tests the handleGetSpecificKeyValue handler function.
-func TestHandleGetSpecificKeyValue(t *testing.T) {
-	// Create a new API handler with a mock client.
+func serveKV(t *testing.T, handler *Handler, target string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := chi.NewRouter()
+	handler.RegisterRoutes(r)
+	rr := httptest.NewRecorder()
+	r.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, target, nil))
+	return rr
+}
+
+func TestHandleGetKeyValueByKey(t *testing.T) {
 	handler := createTestHandler()
+	mockClient := handler.client.(*mockArmadaClient)
 
-	// Test successful request.
-	t.Run("Success", func(t *testing.T) {
-		// Configure the mock client to return a specific key-value pair.
-		mockClient := handler.client.(*mockArmadaClient)
-		mockClient.singleKvPair = &armada.KeyValuePair{
-			Key:   "testkey",
-			Value: "testvalue",
-		}
+	t.Run("KeyWithSlashes", func(t *testing.T) {
+		mockClient.singleKvPair = &armada.KeyValuePair{Key: "a/b/c", Value: "v", CreateRevision: 7, ModRevision: 9}
+		rr := serveKV(t, handler, "/api/kv/testtable?key=a%2Fb%2Fc")
+		require.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, "a/b/c", mockClient.gotKey)
+		assert.Equal(t, "42", rr.Header().Get("X-Revision"))
 
-		// Create a request to pass to our handler.
-		req, err := http.NewRequest(http.MethodGet, "/api/kv/testtable/testkey", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		// Create a context with the Armada client.
-		ctx := context.WithValue(req.Context(), testCtxKey("armadaClient"), handler.client)
-
-		// Add URL parameters to the context.
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("table", "testtable")
-		rctx.URLParams.Add("key", "testkey")
-		ctx = context.WithValue(ctx, chi.RouteCtxKey, rctx)
-
-		req = req.WithContext(ctx)
-
-		// Create a ResponseRecorder to record the response.
-		rr := httptest.NewRecorder()
-		handlerFunc := http.HandlerFunc(handler.handleGetSpecificKeyValue)
-
-		// Call the handler function directly and pass our request and ResponseRecorder.
-		handlerFunc.ServeHTTP(rr, req)
-
-		// Check the status code.
-		if status := rr.Code; status != http.StatusOK {
-			t.Errorf("handler returned wrong status code: got %v want %v",
-				status, http.StatusOK)
-		}
-
-		// Check the content type.
-		expectedContentType := "application/json; charset=utf-8"
-		if contentType := rr.Header().Get("Content-Type"); contentType != expectedContentType {
-			t.Errorf("handler returned wrong content type: got %v want %v",
-				contentType, expectedContentType)
-		}
-
-		// Parse the response body.
-		var response armada.KeyValuePair
-		if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-			t.Errorf("Failed to parse response body: %v", err)
-		}
-
-		// Check the response fields.
-		if response.Key != "testkey" || response.Value != "testvalue" {
-			t.Errorf("handler returned unexpected key-value pair: got {%s, %s}, want {testkey, testvalue}",
-				response.Key, response.Value)
-		}
+		var res armada.ScanResult
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res))
+		require.Len(t, res.Pairs, 1)
+		assert.Equal(t, armada.KeyValuePair{Key: "a/b/c", Value: "v", CreateRevision: 7, ModRevision: 9}, res.Pairs[0])
+		assert.False(t, res.More)
 	})
 
-	// Test key not found.
-	t.Run("KeyNotFound", func(t *testing.T) {
-		// Reset the mock client to use default behavior.
-		mockClient := handler.client.(*mockArmadaClient)
+	t.Run("Missing", func(t *testing.T) {
 		mockClient.singleKvPair = nil
+		rr := serveKV(t, handler, "/api/kv/testtable?key=missing")
+		require.Equal(t, http.StatusOK, rr.Code)
+		assert.JSONEq(t, `{"pairs":[],"more":false}`, rr.Body.String())
+		assert.Equal(t, "42", rr.Header().Get("X-Revision"))
+	})
 
-		// Create a request to pass to our handler.
-		req, err := http.NewRequest(http.MethodGet, "/api/kv/testtable/nonexistentkey", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		// Create a context with the Armada client.
-		ctx := context.WithValue(req.Context(), testCtxKey("armadaClient"), handler.client)
-
-		// Add URL parameters to the context.
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("table", "testtable")
-		rctx.URLParams.Add("key", "nonexistentkey")
-		ctx = context.WithValue(ctx, chi.RouteCtxKey, rctx)
-
-		req = req.WithContext(ctx)
-
-		// Create a ResponseRecorder to record the response.
-		rr := httptest.NewRecorder()
-		handlerFunc := http.HandlerFunc(handler.handleGetSpecificKeyValue)
-
-		// Call the handler function directly and pass our request and ResponseRecorder.
-		handlerFunc.ServeHTTP(rr, req)
-
-		// Check the status code - should be 404 Not Found.
-		if status := rr.Code; status != http.StatusNotFound {
-			t.Errorf("handler returned wrong status code: got %v want %v",
-				status, http.StatusNotFound)
+	t.Run("CombinedWithScan", func(t *testing.T) {
+		for _, q := range []string{"prefix=p", "start=a&end=b", "cursor=c"} {
+			rr := serveKV(t, handler, "/api/kv/testtable?key=k&"+q)
+			assert.Equal(t, http.StatusBadRequest, rr.Code, q)
 		}
 	})
 
-	// Test missing table parameter.
-	t.Run("MissingTable", func(t *testing.T) {
-		// Create a request to pass to our handler.
-		req, err := http.NewRequest(http.MethodGet, "/api/kv//testkey", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		// Create a context with the Armada client.
-		ctx := context.WithValue(req.Context(), testCtxKey("armadaClient"), handler.client)
-
-		// Add URL parameters to the context - with missing table.
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("key", "testkey")
-		ctx = context.WithValue(ctx, chi.RouteCtxKey, rctx)
-
-		req = req.WithContext(ctx)
-
-		// Create a ResponseRecorder to record the response.
-		rr := httptest.NewRecorder()
-		handlerFunc := http.HandlerFunc(handler.handleGetSpecificKeyValue)
-
-		// Call the handler function directly and pass our request and ResponseRecorder.
-		handlerFunc.ServeHTTP(rr, req)
-
-		// Check the status code - should be 400 Bad Request.
-		if status := rr.Code; status != http.StatusBadRequest {
-			t.Errorf("handler returned wrong status code: got %v want %v",
-				status, http.StatusBadRequest)
-		}
-	})
-
-	// Test missing key parameter.
-	t.Run("MissingKey", func(t *testing.T) {
-		// Create a request to pass to our handler.
-		req, err := http.NewRequest(http.MethodGet, "/api/kv/testtable/", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		// Create a context with the Armada client.
-		ctx := context.WithValue(req.Context(), testCtxKey("armadaClient"), handler.client)
-
-		// Add URL parameters to the context - with missing key.
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("table", "testtable")
-		ctx = context.WithValue(ctx, chi.RouteCtxKey, rctx)
-
-		req = req.WithContext(ctx)
-
-		// Create a ResponseRecorder to record the response.
-		rr := httptest.NewRecorder()
-		handlerFunc := http.HandlerFunc(handler.handleGetSpecificKeyValue)
-
-		// Call the handler function directly and pass our request and ResponseRecorder.
-		handlerFunc.ServeHTTP(rr, req)
-
-		// Check the status code - should be 400 Bad Request.
-		if status := rr.Code; status != http.StatusBadRequest {
-			t.Errorf("handler returned wrong status code: got %v want %v",
-				status, http.StatusBadRequest)
-		}
+	t.Run("NoKeyRoute", func(t *testing.T) {
+		rr := serveKV(t, handler, "/api/kv/testtable/k")
+		assert.Equal(t, http.StatusNotFound, rr.Code)
 	})
 }
