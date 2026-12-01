@@ -73,6 +73,9 @@ type ArmadaClient interface {
 	// It returns metrics data and collection timestamp.
 	GetMetrics(ctx context.Context, format string) (*armada.MetricsData, error)
 
+	// Watch streams complete revisions of changes to fn until ctx is done or the watch ends.
+	Watch(ctx context.Context, opts armada.WatchOptions, fn func(armada.WatchUpdate) error) error
+
 	// Close closes the connection to the Armada server.
 	// It should be called when the client is no longer needed.
 	Close() error
@@ -159,6 +162,8 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 			r.Get("/{key}", h.handleGetSpecificKeyValue)
 		})
 	})
+
+	apiRouter.Get("/watch/{table}", h.handleWatch)
 
 	// Mount the API router under /api
 	r.Mount("/api", apiRouter)

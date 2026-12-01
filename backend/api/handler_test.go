@@ -24,6 +24,14 @@ type mockArmadaClient struct {
 	kvPairs         []armada.KeyValuePair
 	servers         []armada.Server
 	singleKvPair    *armada.KeyValuePair
+	watch           func(ctx context.Context, opts armada.WatchOptions, fn func(armada.WatchUpdate) error) error
+}
+
+func (m *mockArmadaClient) Watch(ctx context.Context, opts armada.WatchOptions, fn func(armada.WatchUpdate) error) error {
+	if m.watch != nil {
+		return m.watch(ctx, opts, fn)
+	}
+	return nil
 }
 
 func (m *mockArmadaClient) GetStatus(ctx context.Context, serverAddress string) (*armada.Status, error) {
