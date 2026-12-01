@@ -1,10 +1,12 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 
 import ScanResultsTable from '../../../routes/query/components/ScanResultsTable';
 
 const row = (key: string) => screen.getByText(key).closest('tr')!;
+const toggle = (key: string) =>
+  within(row(key)).getByRole('button', { name: /Expand row|Collapse row/ });
 
 describe('ScanResultsTable', () => {
   it('renders empty state when pairs=[]', () => {
@@ -30,12 +32,23 @@ describe('ScanResultsTable', () => {
   it('expands a row into the value viewer and collapses it again', async () => {
     const user = userEvent.setup();
     render(<ScanResultsTable pairs={[{ key: 'k1', value: '{"a":1}' }]} />);
-    expect(row('k1')).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle('k1')).toHaveAttribute('aria-expanded', 'false');
     await user.click(row('k1'));
-    expect(row('k1')).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle('k1')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText(/Value · JSON/)).toBeInTheDocument();
     await user.click(row('k1'));
     expect(screen.queryByText(/Value · JSON/)).not.toBeInTheDocument();
+  });
+
+  it('expands and collapses a row from the keyboard', async () => {
+    const user = userEvent.setup();
+    render(<ScanResultsTable pairs={[{ key: 'k1', value: '{"a":1}' }]} />);
+    toggle('k1').focus();
+    await user.keyboard('{Enter}');
+    expect(toggle('k1')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/Value · JSON/)).toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(toggle('k1')).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('opens a key in the builder without expanding the row', async () => {
@@ -44,7 +57,7 @@ describe('ScanResultsTable', () => {
     render(<ScanResultsTable pairs={[{ key: 'k1', value: 'v' }]} onOpenKey={onOpenKey} />);
     await user.click(screen.getByRole('button', { name: 'k1' }));
     expect(onOpenKey).toHaveBeenCalledWith('k1');
-    expect(row('k1')).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle('k1')).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('shows pair count and the more badge in the toolbar', () => {

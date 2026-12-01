@@ -34,14 +34,24 @@ export const ExpandableRow: React.FC<ExpandableRowProps> = ({
     <tr
       className="border-t border-slate-800 hover:bg-slate-800/40 cursor-pointer transition-colors"
       onClick={onToggle}
-      aria-expanded={expanded}
     >
       <td className="px-2 py-2 align-middle w-8 text-slate-500">
-        {expanded ? (
-          <ChevronDown className="w-3.5 h-3.5" />
-        ) : (
-          <ChevronRight className="w-3.5 h-3.5" />
-        )}
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={expanded ? 'Collapse row' : 'Expand row'}
+          onClick={(e) => {
+            stop(e);
+            onToggle();
+          }}
+          className="flex rounded hover:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        >
+          {expanded ? (
+            <ChevronDown className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronRight className="w-3.5 h-3.5" />
+          )}
+        </button>
       </td>
       {children}
     </tr>
