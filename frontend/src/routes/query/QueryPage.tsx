@@ -201,7 +201,7 @@ const QueryPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-4 lg:flex-row lg:h-[calc(100vh-12rem)]">
+    <div className="flex flex-col gap-4 lg:flex-row lg:h-[calc(100vh-8rem)]">
       <div className="w-full lg:w-[420px] shrink-0 lg:overflow-y-auto lg:rounded-xl">
         <QueryPanel
           table={table}

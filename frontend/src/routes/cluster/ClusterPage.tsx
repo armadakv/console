@@ -89,7 +89,7 @@ const ClusterPage: React.FC = () => {
       {/* Canvas */}
       <div
         className="relative rounded-xl border border-slate-800 overflow-hidden"
-        style={{ height: 'calc(100vh - 14rem)' }}
+        style={{ height: 'calc(100vh - 10rem)' }}
       >
         <RaftClusterView
           status={status}

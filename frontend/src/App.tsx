@@ -1,7 +1,6 @@
 import { Outlet } from '@tanstack/react-router';
 import React, { useState } from 'react';
 
-import Footer from './components/Footer';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
 import { NavigationProvider } from './context/NavigationContext';
@@ -42,7 +41,6 @@ const App: React.FC = () => {
           <div className="flex-grow px-6 py-6">
             <Outlet />
           </div>
-          <Footer />
         </main>
       </div>
     </NavigationProvider>
