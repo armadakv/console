@@ -1,5 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query';
 import React, { useState } from 'react';
 
+import HeadlineTiles from './components/HeadlineTiles';
 import NodeDetailPanel from './components/NodeDetailPanel';
 import RaftClusterView from './components/RaftClusterView';
 
@@ -33,10 +35,12 @@ const ClusterPage: React.FC = () => {
 
   const isFetching = statusFetching || clusterFetching;
 
+  const queryClient = useQueryClient();
   const handleRefresh = React.useCallback(() => {
     refetchStatus();
     refetchCluster();
-  }, [refetchStatus, refetchCluster]);
+    queryClient.invalidateQueries({ queryKey: ['metrics'] });
+  }, [refetchStatus, refetchCluster, queryClient]);
 
   React.useEffect(() => {
     setPageAction(
@@ -58,7 +62,7 @@ const ClusterPage: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Stats bar */}
-      <div className="flex items-center gap-6 text-sm">
+      <div className="flex flex-wrap items-center gap-6 text-sm">
         <div className="flex items-center gap-2">
           <span className="text-slate-500">Members</span>
           <span className="font-semibold text-slate-100">{memberCount}</span>
@@ -84,6 +88,8 @@ const ClusterPage: React.FC = () => {
             {status?.servers?.every((s) => s.status === 'ok') ? 'Healthy' : 'Degraded'}
           </span>
         </div>
+        <div className="flex-1" />
+        <HeadlineTiles />
       </div>
 
       {/* Canvas */}

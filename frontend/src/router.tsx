@@ -3,12 +3,14 @@ import React, { lazy, Suspense } from 'react';
 
 import App from './App';
 import { LoadingState } from './components/shared/LoadingState';
+import { validateMetricsSearch } from './routes/metrics/search';
 import { validateQuerySearch, watchRedirectSearch } from './routes/query/search';
 
 const ClusterPage = lazy(() => import('./routes/cluster/ClusterPage'));
 const NodesPage = lazy(() => import('./routes/nodes/NodesPage'));
 const NodePage = lazy(() => import('./routes/nodes/NodePage'));
 const QueryPage = lazy(() => import('./routes/query/QueryPage'));
+const MetricsPage = lazy(() => import('./routes/metrics/MetricsPage'));
 const SettingsPage = lazy(() => import('./routes/settings/SettingsPage'));
 
 const Lazy: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -77,11 +79,23 @@ export const watchRoute = createRoute({
   },
 });
 
+export const metricsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/metrics',
+  validateSearch: validateMetricsSearch,
+  component: () => (
+    <Lazy>
+      <MetricsPage />
+    </Lazy>
+  ),
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   nodesRoute,
   nodeRoute,
   queryRoute,
+  metricsRoute,
   watchRoute,
   settingsRoute,
 ]);
