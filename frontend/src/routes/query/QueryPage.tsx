@@ -267,7 +267,8 @@ export const QueryWorkbench: React.FC<QueryWorkbenchProps> = ({ search, onSearch
     if (entry.params.prefix !== undefined) setPrefix(entry.params.prefix);
     if (entry.params.rangeStart !== undefined) setRangeStart(entry.params.rangeStart);
     if (entry.params.rangeEnd !== undefined) setRangeEnd(entry.params.rangeEnd);
-    if (entry.params.putValue !== undefined) setPutValue(entry.params.putValue);
+    // Stored PUT entries have no value; never keep one from another key.
+    if (entry.operation === 'PUT') setPutValue(entry.params.putValue ?? '');
   };
 
   const openKey = (t: string, k: string) => {

@@ -295,6 +295,23 @@ describe('remembered state', () => {
     expect(raw).not.toContain('s3cr3t');
   });
 
+  it('clears the value when a stored PUT entry is restored', async () => {
+    const user = userEvent.setup();
+    const first = renderWorkbench({ table: 'users', op: 'PUT', key: 'a' });
+    await user.click(screen.getByPlaceholderText('{"key": "value"}'));
+    await user.paste('old');
+    await user.click(screen.getByRole('button', { name: /Execute PUT/ }));
+    first.unmount();
+
+    renderWorkbench({ table: 'users', op: 'PUT', key: 'b' });
+    const value = screen.getByPlaceholderText('{"key": "value"}');
+    await user.click(value);
+    await user.paste('meant for b');
+    await user.click(historyRows()[0]);
+    expect(screen.getByLabelText('Key')).toHaveValue('a');
+    expect(value).toHaveValue('');
+  });
+
   it('ignores a corrupt stored history', () => {
     window.localStorage.setItem('armada.query.history', '{"not":"a list"}');
     renderWorkbench({ table: 'users' });
