@@ -140,9 +140,9 @@ const MetricChart: React.FC<MetricChartProps> = ({ chart, start, end, step }) =>
                     color: '#e2e8f0',
                   }}
                   labelFormatter={(ms) => formatTime(Number(ms))}
-                  formatter={(v, key) => [
+                  formatter={(v, name) => [
                     formatValue(chart.unit, v === null ? null : Number(v)),
-                    series[Number(String(key).slice(1))]?.name ?? String(key),
+                    String(name),
                   ]}
                 />
                 {series.map((s, i) => (
