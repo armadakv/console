@@ -35,4 +35,10 @@ describe('valueDiff', () => {
   it('falls back to a text diff', () => {
     expect(valueDiff('{"a":1}', 'plain').json).toBe(false);
   });
+
+  it('diffs raw text when JSON would lose number precision', () => {
+    const r = valueDiff('{"id":9007199254740992}', '{"id":9007199254740993}');
+    expect(r.json).toBe(false);
+    expect(r.lines?.map((l) => l.type)).toEqual(['del', 'add']);
+  });
 });

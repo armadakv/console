@@ -43,11 +43,15 @@ export const lineDiff = (a: string, b: string): DiffLine[] | null => {
 
 const pretty = (s: string) => JSON.stringify(JSON.parse(s), null, 2);
 
+// Numbers beyond double precision would be rounded by JSON.parse and hide changes.
+const LOSSY_NUMBER = /\d(?:\.?\d){15,}/;
+
 export const valueDiff = (
   prev: string,
   next: string,
 ): { json: boolean; lines: DiffLine[] | null } => {
-  const json = isValidJson(prev) && isValidJson(next);
+  const json =
+    isValidJson(prev) && isValidJson(next) && !LOSSY_NUMBER.test(prev) && !LOSSY_NUMBER.test(next);
   return json
     ? { json, lines: lineDiff(pretty(prev), pretty(next)) }
     : { json, lines: lineDiff(prev, next) };
