@@ -19,6 +19,7 @@ interface CodeHighlighterProps {
   language: ContentType;
   density?: 'compact' | 'comfortable';
   showCopyButton?: boolean;
+  copyLabel?: string;
   showLineNumbers?: boolean;
   customStyle?: React.CSSProperties;
   className?: string;
@@ -36,6 +37,7 @@ export const CodeHighlighter: React.FC<CodeHighlighterProps> = ({
   language,
   density = 'comfortable',
   showCopyButton = false,
+  copyLabel,
   showLineNumbers,
   customStyle = {},
   className = '',
@@ -81,6 +83,7 @@ export const CodeHighlighter: React.FC<CodeHighlighterProps> = ({
           text={content}
           variant="icon"
           size="sm"
+          label={copyLabel}
           className="bg-slate-800/80 backdrop-blur-sm border border-slate-600"
         />
       </div>

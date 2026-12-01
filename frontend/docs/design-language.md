@@ -267,6 +267,26 @@ Components should adapt based on theme mode (light/dark) for optimal visibility:
 </span>
 ```
 
+### Workbench Panels (shared components)
+
+Data views (Query results, Watch drawer) use the shared components in `src/components/shared`
+rather than hand-rolled markup:
+
+- `Panel` + `PanelHeader`: dark card with a compact toolbar header (`text-xs`, icon + title,
+  inline status, `ToolbarSpacer`, then actions on the right).
+- `ToolbarButton` (`default` / `primary` / `danger`) and `CopyButton variant="button"` for
+  header and inline actions; `Spinner` for busy states.
+- `SegmentedControl` for mode switches, `Toggle` for boolean options, `TableSelect` for the
+  table picker (`size="xs"` in compact settings rows).
+- `ExpandableRow` + `KeyCell` / `ValueCell` / `HeaderCell` for key/value tables: compact rows,
+  click to expand, copy buttons, optional key link that opens the key in the query builder.
+- `ValueViewer` (type detection, JSON/XML formatting, highlighting) and `ValueDiff`
+  (line diff, JSON pretty-printed first) inside expanded rows.
+
+Long-running views that sit next to a workbench (the Watch drawer) are bottom drawers:
+resizable via a top drag handle, collapsible to their header strip, which keeps showing live
+status. Newest stream entries are shown on top.
+
 ## Dark Mode Considerations
 
 The application supports both light and dark modes. When implementing UI components:
