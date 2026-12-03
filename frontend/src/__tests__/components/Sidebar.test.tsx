@@ -10,6 +10,7 @@ vi.mock('lucide-react', () => ({
   Settings: () => <span data-testid="icon-settings" />,
   Server: () => <span data-testid="icon-server" />,
   Search: () => <span data-testid="icon-search" />,
+  Activity: () => <span data-testid="icon-activity" />,
 }));
 
 const mockNavigate = vi.fn();
@@ -33,11 +34,12 @@ beforeEach(() => {
 });
 
 describe('Sidebar — rendering', () => {
-  it('renders all four nav items', () => {
+  it('renders all nav items', () => {
     render(<Sidebar />);
     expect(screen.getByRole('button', { name: /Cluster/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Nodes/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Query/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Metrics/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Settings/i })).toBeInTheDocument();
   });
 
@@ -109,6 +111,13 @@ describe('Sidebar — navigation', () => {
     render(<Sidebar />);
     await user.click(screen.getByRole('button', { name: /Query/i }));
     expect(mockNavigate).toHaveBeenCalledWith({ to: '/query' });
+  });
+
+  it('calls navigate with "/metrics" when Metrics is clicked', async () => {
+    const user = userEvent.setup();
+    render(<Sidebar />);
+    await user.click(screen.getByRole('button', { name: /Metrics/i }));
+    expect(mockNavigate).toHaveBeenCalledWith({ to: '/metrics' });
   });
 
   it('calls navigate with "/settings" when Settings is clicked', async () => {

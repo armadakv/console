@@ -71,6 +71,9 @@ type ServerConnection struct {
 	// MetricsClient is the gRPC client for Prometheus metrics operations.
 	MetricsClient regattapb.MetricsClient
 
+	// WatchClient is the gRPC client for watching key changes.
+	WatchClient regattapb.WatchClient
+
 	// NodeID is the ID of the node this connection is connected to.
 	NodeID string
 
@@ -345,6 +348,7 @@ func createServerConnection(conn *grpc.ClientConn) *ServerConnection {
 		ClusterClient: regattapb.NewClusterClient(conn),
 		TablesClient:  regattapb.NewTablesClient(conn),
 		MetricsClient: regattapb.NewMetricsClient(conn),
+		WatchClient:   regattapb.NewWatchClient(conn),
 	}
 }
 

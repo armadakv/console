@@ -458,17 +458,13 @@ func (c *Client) GetKeyValuePairs(ctx context.Context, table, prefix, start, end
 	// Convert the response to our KeyValuePair type
 	pairs := make([]KeyValuePair, 0, len(resp.Kvs))
 	for _, kv := range resp.Kvs {
-		pairs = append(pairs, KeyValuePair{
-			Key:   string(kv.Key),
-			Value: string(kv.Value),
-		})
+		pairs = append(pairs, toKeyValuePair(kv))
 	}
 
-	return ScanResult{Pairs: pairs, More: resp.GetMore()}, nil
+	return ScanResult{Pairs: pairs, More: resp.GetMore(), Revision: headerRevision(resp.GetHeader())}, nil
 }
 
 // GetKeyValue retrieves a specific key-value pair from the specified table.
-// It returns the key-value pair if found, or an error if not found or if the operation fails.
 //
 // Parameters:
 //   - ctx: The context for the request.
@@ -476,9 +472,10 @@ func (c *Client) GetKeyValuePairs(ctx context.Context, table, prefix, start, end
 //   - key: The key to look up.
 //
 // Returns:
-//   - The key-value pair if found.
-//   - An error if not found or if the operation fails.
-func (c *Client) GetKeyValue(ctx context.Context, table, key string) (*KeyValuePair, error) {
+//   - The key-value pair, or nil if not found.
+//   - The table revision the read was served at.
+//   - An error if the operation fails.
+func (c *Client) GetKeyValue(ctx context.Context, table, key string) (*KeyValuePair, int64, error) {
 	c.logger.Info("Getting specific key-value pair",
 		zap.String("table", table),
 		zap.String("key", key),
@@ -487,7 +484,7 @@ func (c *Client) GetKeyValue(ctx context.Context, table, key string) (*KeyValueP
 	// Get connection from pool
 	serverConn, err := c.connectionPool.GetConnection(ctx, c.address)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to Armada server: %w", err)
+		return nil, 0, fmt.Errorf("failed to connect to Armada server: %w", err)
 	}
 
 	// Create a range request with exact key match (no range)
@@ -505,20 +502,18 @@ func (c *Client) GetKeyValue(ctx context.Context, table, key string) (*KeyValueP
 			zap.Error(err),
 			zap.String("table", table),
 			zap.String("key", key))
-		return nil, err
+		return nil, 0, err
 	}
 
 	// Check if we got any results
+	rev := headerRevision(resp.GetHeader())
 	if len(resp.Kvs) == 0 {
-		return nil, nil
+		return nil, rev, nil
 	}
 
 	// Convert the response to our KeyValuePair type
-	kv := resp.Kvs[0]
-	return &KeyValuePair{
-		Key:   string(kv.Key),
-		Value: string(kv.Value),
-	}, nil
+	pair := toKeyValuePair(resp.Kvs[0])
+	return &pair, rev, nil
 }
 
 // PutKeyValue stores a key-value pair in the Armada server.
@@ -531,8 +526,9 @@ func (c *Client) GetKeyValue(ctx context.Context, table, key string) (*KeyValueP
 //   - value: The value to associate with the key.
 //
 // Returns:
+//   - The table revision of the write.
 //   - An error if the operation fails.
-func (c *Client) PutKeyValue(ctx context.Context, table, key, value string) error {
+func (c *Client) PutKeyValue(ctx context.Context, table, key, value string) (int64, error) {
 	c.logger.Info("Putting key-value pair",
 		zap.String("key", key),
 		zap.String("value", value),
@@ -542,7 +538,7 @@ func (c *Client) PutKeyValue(ctx context.Context, table, key, value string) erro
 	// Get connection from pool
 	serverConn, err := c.connectionPool.GetConnection(ctx, c.address)
 	if err != nil {
-		return fmt.Errorf("failed to connect to Armada server: %w", err)
+		return 0, fmt.Errorf("failed to connect to Armada server: %w", err)
 	}
 
 	// Create a put request
@@ -553,16 +549,16 @@ func (c *Client) PutKeyValue(ctx context.Context, table, key, value string) erro
 	}
 
 	// Call the Put method of the KV service
-	_, err = serverConn.KVClient.Put(ctx, req)
+	resp, err := serverConn.KVClient.Put(ctx, req)
 	if err != nil {
 		c.logger.Error("Failed to put key-value pair to Armada server",
 			zap.Error(err),
 			zap.String("table", table),
 			zap.String("key", key))
-		return err
+		return 0, err
 	}
 
-	return nil
+	return headerRevision(resp.GetHeader()), nil
 }
 
 // DeleteKey deletes a key from the Armada server.
@@ -574,8 +570,9 @@ func (c *Client) PutKeyValue(ctx context.Context, table, key, value string) erro
 //   - key: The key to delete.
 //
 // Returns:
+//   - The table revision of the delete.
 //   - An error if the operation fails.
-func (c *Client) DeleteKey(ctx context.Context, table, key string) error {
+func (c *Client) DeleteKey(ctx context.Context, table, key string) (int64, error) {
 	c.logger.Info("Deleting key",
 		zap.String("key", key),
 		zap.String("table", table),
@@ -584,7 +581,7 @@ func (c *Client) DeleteKey(ctx context.Context, table, key string) error {
 	// Get connection from pool
 	serverConn, err := c.connectionPool.GetConnection(ctx, c.address)
 	if err != nil {
-		return fmt.Errorf("failed to connect to Armada server: %w", err)
+		return 0, fmt.Errorf("failed to connect to Armada server: %w", err)
 	}
 
 	// Create a delete range request
@@ -594,16 +591,29 @@ func (c *Client) DeleteKey(ctx context.Context, table, key string) error {
 	}
 
 	// Call the DeleteRange method of the KV service
-	_, err = serverConn.KVClient.DeleteRange(ctx, req)
+	resp, err := serverConn.KVClient.DeleteRange(ctx, req)
 	if err != nil {
 		c.logger.Error("Failed to delete key from Armada server",
 			zap.Error(err),
 			zap.String("table", table),
 			zap.String("key", key))
-		return err
+		return 0, err
 	}
 
-	return nil
+	return headerRevision(resp.GetHeader()), nil
+}
+
+func toKeyValuePair(kv *regattapb.KeyValue) KeyValuePair {
+	return KeyValuePair{
+		Key:            string(kv.Key),
+		Value:          string(kv.Value),
+		CreateRevision: kv.CreateRevision,
+		ModRevision:    kv.ModRevision,
+	}
+}
+
+func headerRevision(h *regattapb.ResponseHeader) int64 {
+	return int64(h.GetRevision())
 }
 
 // incrementLastByte increments the last byte of a string to get the range end for prefix search.

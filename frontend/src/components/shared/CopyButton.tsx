@@ -68,7 +68,7 @@ export const CopyButton: React.FC<CopyButtonProps> = ({
     <button
       type="button"
       onClick={handleCopy}
-      className={`inline-flex items-center px-2 py-1 text-sm border border-slate-600 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-700 transition-colors ${className}`}
+      className={`inline-flex items-center px-2.5 py-1 text-xs font-medium border border-slate-700 rounded-md text-slate-300 hover:bg-slate-800 transition-colors ${className}`}
     >
       {copied ? (
         <>

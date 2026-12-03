@@ -124,11 +124,18 @@ export const useMetricsQuery = (query: string, time?: string) => {
   });
 };
 
-export const useMetricsRangeQuery = (query: string, start: string, end: string, step?: string) => {
+export const useMetricsRangeQuery = (
+  query: string,
+  start: string,
+  end: string,
+  step?: string,
+  { keepPrevious = false }: { keepPrevious?: boolean } = {},
+) => {
   return useQuery({
     queryKey: queryKeys.metricsRange(query, start, end, step),
     queryFn: () => api.queryMetricsRange(query, start, end, step),
     enabled: !!query && !!start && !!end,
+    placeholderData: keepPrevious ? keepPreviousData : undefined,
   });
 };
 

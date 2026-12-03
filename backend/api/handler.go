@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -56,22 +57,25 @@ type ArmadaClient interface {
 
 	// GetKeyValue retrieves a specific key-value pair from the specified table.
 	// It returns the key-value pair if found, or an error if not found or if the operation fails.
-	GetKeyValue(ctx context.Context, table string, key string) (*armada.KeyValuePair, error)
+	GetKeyValue(ctx context.Context, table string, key string) (*armada.KeyValuePair, int64, error)
 
 	// PutKeyValue stores a key-value pair in the Armada server.
 	// The table parameter specifies which table to store the key-value pair in.
 	// It returns an error if the operation fails.
-	PutKeyValue(ctx context.Context, table, key, value string) error
+	PutKeyValue(ctx context.Context, table, key, value string) (int64, error)
 
 	// DeleteKey deletes a key from the Armada server.
 	// The table parameter specifies which table to delete the key from.
 	// It returns an error if the operation fails.
-	DeleteKey(ctx context.Context, table, key string) error
+	DeleteKey(ctx context.Context, table, key string) (int64, error)
 
 	// GetMetrics retrieves all Prometheus metrics from the Armada server.
 	// The format parameter can specify the desired output format.
 	// It returns metrics data and collection timestamp.
 	GetMetrics(ctx context.Context, format string) (*armada.MetricsData, error)
+
+	// Watch streams complete revisions of changes to fn until ctx is done or the watch ends.
+	Watch(ctx context.Context, opts armada.WatchOptions, fn func(armada.WatchUpdate) error) error
 
 	// Close closes the connection to the Armada server.
 	// It should be called when the client is no longer needed.
@@ -155,10 +159,10 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 			r.Put("/", h.handlePutKeyValue)
 			// URL parameter extraction for key
 			r.Delete("/", h.handleDeleteKey)
-			// Get a specific key-value pair by key
-			r.Get("/{key}", h.handleGetSpecificKeyValue)
 		})
 	})
+
+	apiRouter.Get("/watch/{table}", h.handleWatch)
 
 	// Mount the API router under /api
 	r.Mount("/api", apiRouter)
@@ -318,7 +322,8 @@ func (h *Handler) handleDeleteTable(w http.ResponseWriter, r *http.Request) {
 	render.JSON(make(map[string]any))
 }
 
-// handleGetKeyValue handles the GET method for the key-value API endpoint.
+// handleGetKeyValue reads one key (key), a prefix (prefix), a range (start and end), or the whole table.
+// Keys are passed as query parameters so they may contain slashes.
 func (h *Handler) handleGetKeyValue(w http.ResponseWriter, r *http.Request) {
 	render := chix.NewRender(w, r)
 	// Get the table from the URL parameters
@@ -329,11 +334,21 @@ func (h *Handler) handleGetKeyValue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get filtering parameters from query
+	key := r.URL.Query().Get("key")
 	prefix := r.URL.Query().Get("prefix")
 	start := r.URL.Query().Get("start")
 	end := r.URL.Query().Get("end")
 	cursor := r.URL.Query().Get("cursor")
 	limit := 100 // Default limit
+
+	if key != "" {
+		if prefix != "" || start != "" || end != "" || cursor != "" {
+			http.Error(w, "Cannot combine key with prefix, start/end or cursor", http.StatusBadRequest)
+			return
+		}
+		h.getSingleKey(w, r, table, key)
+		return
+	}
 
 	// Validate parameters - we either need a prefix OR a start-end range (or neither for all keys)
 	if prefix != "" && (start != "" || end != "") {
@@ -368,6 +383,7 @@ func (h *Handler) handleGetKeyValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	setRevision(w, result.Revision)
 	w.Header().Set("X-Query-Duration-Ms", fmt.Sprintf("%.3f", float64(queryDuration.Nanoseconds())/1e6))
 	render.JSON(result)
 }
@@ -390,7 +406,8 @@ func (h *Handler) handlePutKeyValue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	queryStart := time.Now()
-	if err := h.client.PutKeyValue(r.Context(), table, pair.Key, pair.Value); err != nil {
+	rev, err := h.client.PutKeyValue(r.Context(), table, pair.Key, pair.Value)
+	if err != nil {
 		h.logger.Error("Failed to put key-value pair",
 			zap.Error(err),
 			zap.String("table", table),
@@ -399,6 +416,7 @@ func (h *Handler) handlePutKeyValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	queryDuration := time.Since(queryStart)
+	setRevision(w, rev)
 	w.Header().Set("X-Query-Duration-Ms", fmt.Sprintf("%.3f", float64(queryDuration.Nanoseconds())/1e6))
 	render.JSON(make(map[string]any))
 }
@@ -420,7 +438,8 @@ func (h *Handler) handleDeleteKey(w http.ResponseWriter, r *http.Request) {
 	}
 
 	queryStart := time.Now()
-	if err := h.client.DeleteKey(r.Context(), table, key); err != nil {
+	rev, err := h.client.DeleteKey(r.Context(), table, key)
+	if err != nil {
 		h.logger.Error("Failed to delete key",
 			zap.Error(err),
 			zap.String("table", table),
@@ -429,30 +448,15 @@ func (h *Handler) handleDeleteKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	queryDuration := time.Since(queryStart)
+	setRevision(w, rev)
 	w.Header().Set("X-Query-Duration-Ms", fmt.Sprintf("%.3f", float64(queryDuration.Nanoseconds())/1e6))
 	render.JSON(make(map[string]any))
 }
 
-// handleGetSpecificKeyValue handles the GET method for retrieving a specific key-value pair.
-func (h *Handler) handleGetSpecificKeyValue(w http.ResponseWriter, r *http.Request) {
-	render := chix.NewRender(w)
-
-	// Get the table and key from the URL parameters
-	table := chi.URLParam(r, "table")
-	if table == "" {
-		http.Error(w, "Table is required", http.StatusBadRequest)
-		return
-	}
-
-	key := chi.URLParam(r, "key")
-	if key == "" {
-		http.Error(w, "Key is required", http.StatusBadRequest)
-		return
-	}
-
-	// Get the specific key-value pair
+// getSingleKey writes a scan result with the key's pair, or no pairs if it doesn't exist.
+func (h *Handler) getSingleKey(w http.ResponseWriter, r *http.Request, table, key string) {
 	queryStart := time.Now()
-	pair, err := h.client.GetKeyValue(r.Context(), table, key)
+	pair, rev, err := h.client.GetKeyValue(r.Context(), table, key)
 	queryDuration := time.Since(queryStart)
 	if err != nil {
 		h.logger.Error("Failed to get key-value pair",
@@ -463,12 +467,20 @@ func (h *Handler) handleGetSpecificKeyValue(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	w.Header().Set("X-Query-Duration-Ms", fmt.Sprintf("%.3f", float64(queryDuration.Nanoseconds())/1e6))
-	if pair == nil {
-		http.Error(w, "Key not found", http.StatusNotFound)
-		return
+	result := armada.ScanResult{Pairs: []armada.KeyValuePair{}}
+	if pair != nil {
+		result.Pairs = append(result.Pairs, *pair)
 	}
-	render.JSON(pair)
+	setRevision(w, rev)
+	w.Header().Set("X-Query-Duration-Ms", fmt.Sprintf("%.3f", float64(queryDuration.Nanoseconds())/1e6))
+	chix.NewRender(w).JSON(result)
+}
+
+// setRevision reports the table revision a KV request was served at.
+func setRevision(w http.ResponseWriter, rev int64) {
+	if rev > 0 {
+		w.Header().Set("X-Revision", strconv.FormatInt(rev, 10))
+	}
 }
 
 // handleCluster handles the cluster API endpoint.

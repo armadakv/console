@@ -5,6 +5,7 @@ import {
   ScanResult,
   StatusResponse,
   Table,
+  WatchParams,
 } from '../types';
 
 // Base API URL
@@ -61,10 +62,15 @@ export const getKeyValuePairs = async (
   return handleApiError(response);
 };
 
+const keyUrl = (table: string, key: string) => {
+  const url = new URL(`${API_URL}/kv/${table}`, window.location.origin);
+  url.searchParams.append('key', key);
+  return url.toString();
+};
+
 export const getKeyValue = async (table: string, key: string): Promise<KeyValuePair | null> => {
-  const response = await fetch(`${API_URL}/kv/${table}/${encodeURIComponent(key)}`);
-  if (response.status === 404) return null;
-  return handleApiError(response);
+  const data: ScanResult = await handleApiError(await fetch(keyUrl(table, key)));
+  return data.pairs[0] ?? null;
 };
 
 export const putKeyValuePair = async (table: string, key: string, value: string): Promise<void> => {
@@ -129,22 +135,29 @@ const parseQueryDuration = (response: Response): number => {
   return raw ? parseFloat(raw) : 0;
 };
 
+// Table revision the request was served at.
+const parseRevision = (response: Response): number | undefined => {
+  const raw = response.headers.get('X-Revision');
+  return raw ? Number(raw) : undefined;
+};
+
 // Timed API functions for the Query workbench — return server-measured duration alongside data.
 
 export interface TimedResult<T> {
   data: T;
   queryDurationMs: number;
+  revision?: number;
 }
 
 export const timedGetKeyValue = async (
   table: string,
   key: string,
 ): Promise<TimedResult<KeyValuePair | null>> => {
-  const response = await fetch(`${API_URL}/kv/${table}/${encodeURIComponent(key)}`);
+  const response = await fetch(keyUrl(table, key));
   const queryDurationMs = parseQueryDuration(response);
-  if (response.status === 404) return { data: null, queryDurationMs };
-  const data = await handleApiError(response);
-  return { data, queryDurationMs };
+  const revision = parseRevision(response);
+  const data: ScanResult = await handleApiError(response);
+  return { data: data.pairs[0] ?? null, queryDurationMs, revision };
 };
 
 export const timedGetKeyValuePairs = async (
@@ -163,8 +176,9 @@ export const timedGetKeyValuePairs = async (
   if (cursor) url.searchParams.append('cursor', cursor);
   const response = await fetch(url.toString());
   const queryDurationMs = parseQueryDuration(response);
+  const revision = parseRevision(response);
   const data = await handleApiError(response);
-  return { data, queryDurationMs };
+  return { data, queryDurationMs, revision };
 };
 
 export const timedPutKeyValuePair = async (
@@ -179,8 +193,9 @@ export const timedPutKeyValuePair = async (
     body: JSON.stringify({ key, value }),
   });
   const queryDurationMs = parseQueryDuration(response);
+  const revision = parseRevision(response);
   await handleApiError(response);
-  return { data: undefined, queryDurationMs };
+  return { data: undefined, queryDurationMs, revision };
 };
 
 export const timedDeleteKeyValuePair = async (
@@ -191,8 +206,9 @@ export const timedDeleteKeyValuePair = async (
   url.searchParams.append('key', key);
   const response = await fetch(url.toString(), { method: 'DELETE' });
   const queryDurationMs = parseQueryDuration(response);
+  const revision = parseRevision(response);
   await handleApiError(response);
-  return { data: undefined, queryDurationMs };
+  return { data: undefined, queryDurationMs, revision };
 };
 
 export const queryMetricsRange = async (
@@ -211,4 +227,26 @@ export const queryMetricsRange = async (
 
   const response = await fetch(url.toString());
   return handleApiError(response);
+};
+
+export const watchUrl = (p: WatchParams): string => {
+  const q = new URLSearchParams();
+  switch (p.mode) {
+    case 'key':
+      q.set('key', p.key ?? '');
+      break;
+    case 'prefix':
+      if (p.prefix) q.set('prefix', p.prefix);
+      break;
+    case 'range':
+      q.set('start', p.start ?? '');
+      q.set('end', p.end ?? '');
+      break;
+  }
+  if (p.rev) q.set('rev', String(p.rev));
+  if (p.prevKv) q.set('prevKv', 'true');
+  const filters = [p.noPut && 'noput', p.noDelete && 'nodelete'].filter(Boolean);
+  if (filters.length) q.set('filter', filters.join(','));
+  const qs = q.toString();
+  return `${API_URL}/watch/${encodeURIComponent(p.table)}${qs ? `?${qs}` : ''}`;
 };

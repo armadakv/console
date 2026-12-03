@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from '@tanstack/react-router';
-import { LayoutDashboard, Settings, Server, Search } from 'lucide-react';
+import { Activity, LayoutDashboard, Settings, Server, Search } from 'lucide-react';
 import React from 'react';
 
 interface SidebarProps {
@@ -29,6 +29,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
     { label: 'Cluster', path: '/', icon: <LayoutDashboard className="h-4 w-4" /> },
     { label: 'Nodes', path: '/nodes', icon: <Server className="h-4 w-4" /> },
     { label: 'Query', path: '/query', icon: <Search className="h-4 w-4" /> },
+    { label: 'Metrics', path: '/metrics', icon: <Activity className="h-4 w-4" /> },
     { label: 'Settings', path: '/settings', icon: <Settings className="h-4 w-4" /> },
   ];
 

@@ -346,6 +346,8 @@ func TestGetKeyValuePairs(t *testing.T) {
 	assert.Equal(t, "value1", result.Pairs[0].Value, "First value should be 'value1'")
 	assert.Equal(t, "key2", result.Pairs[1].Key, "Second key should be 'key2'")
 	assert.Equal(t, "value2", result.Pairs[1].Value, "Second value should be 'value2'")
+	assert.Equal(t, int64(2), result.Pairs[1].ModRevision)
+	assert.Equal(t, int64(100), result.Revision)
 }
 
 // TestGetKeyValue tests the GetKeyValue method.
@@ -356,12 +358,15 @@ func TestGetKeyValue(t *testing.T) {
 
 	// Call the method.
 	ctx := context.Background()
-	pair, err := client.GetKeyValue(ctx, "test_table", "key1")
+	pair, rev, err := client.GetKeyValue(ctx, "test_table", "key1")
 
 	// Check for errors and response using testify/assert.
 	require.NoError(t, err, "GetKeyValue should not return an error")
 	assert.Equal(t, "key1", pair.Key, "Key should be 'key1'")
 	assert.Equal(t, "value1", pair.Value, "Value should be 'value1'")
+	assert.Equal(t, int64(1), pair.CreateRevision)
+	assert.Equal(t, int64(1), pair.ModRevision)
+	assert.Equal(t, int64(100), rev)
 }
 
 // TestPutKeyValue tests the PutKeyValue method.
@@ -372,10 +377,11 @@ func TestPutKeyValue(t *testing.T) {
 
 	// Call the method.
 	ctx := context.Background()
-	err := client.PutKeyValue(ctx, "test_table", "key3", "value3")
+	rev, err := client.PutKeyValue(ctx, "test_table", "key3", "value3")
 
 	// Check for errors using testify/assert.
 	require.NoError(t, err, "PutKeyValue should not return an error")
+	assert.Equal(t, int64(101), rev)
 }
 
 // TestDeleteKey tests the DeleteKey method.
@@ -386,10 +392,11 @@ func TestDeleteKey(t *testing.T) {
 
 	// Call the method.
 	ctx := context.Background()
-	err := client.DeleteKey(ctx, "test_table", "key1")
+	rev, err := client.DeleteKey(ctx, "test_table", "key1")
 
 	// Check for errors using testify/assert.
 	require.NoError(t, err, "DeleteKey should not return an error")
+	assert.Equal(t, int64(102), rev)
 }
 
 // TestCreateTable tests the CreateTable method.
